@@ -2,32 +2,20 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#b45309" />
   <title>나만을 위한 스페인어 단어장</title>
-  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- React & ReactDOM & Babel Standalone CDN -->
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <style>
-    body {
-      margin: 0;
-      background-color: #f5f5f4;
-      color: #292524;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
-    }
-  </style>
 </head>
-<body>
+<body class="bg-stone-100 text-stone-800 antialiased">
   <div id="root"></div>
 
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    // ========================================================================
-    // 1. 초기 샘플 단어·숙어 데이터
-    // ========================================================================
     const INITIAL_CARDS = [
       {
         id: 'card-1',
@@ -99,9 +87,6 @@
       }
     ];
 
-    // ========================================================================
-    // 2. 인라인 SVG 아이콘
-    // ========================================================================
     const IconSpeaker = ({ className = 'w-4 h-4' }) => (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
@@ -122,6 +107,14 @@
     const IconSparkles = ({ className = 'w-4 h-4' }) => (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
         <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
+      </svg>
+    );
+
+    const IconKey = ({ className = 'w-4 h-4' }) => (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
+        <circle cx="7.5" cy="15.5" r="4.5" />
+        <path d="M21 2l-9.6 9.6" />
+        <path d="M15.5 7.5l3 3L22 7l-3-3" />
       </svg>
     );
 
@@ -173,36 +166,27 @@
       </svg>
     );
 
-    const IconKey = ({ className = 'w-4 h-4' }) => (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
-        <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
-      </svg>
-    );
-
-    // ========================================================================
-    // 3. Gemini API 호출 & 즉시 반응 TTS
-    // ========================================================================
-    const getStoredApiKey = () => {
+    const getSavedApiKey = () => {
       try {
-        return window.localStorage.getItem('my_spanish_gemini_api_key') || '';
-      } catch (e) {
-        return '';
-      }
+        const saved = window.localStorage.getItem('my_spanish_gemini_key');
+        if (saved && saved.trim()) return saved.trim();
+      } catch (e) {}
+      try {
+        if (window.__GEMINI_API_KEY__) return String(window.__GEMINI_API_KEY__).trim();
+      } catch (e) {}
+      return '';
     };
 
     const callGeminiJSON = async (
       prompt,
       systemInstruction = '',
       imageBase64 = null,
-      mimeType = 'image/jpeg',
-      apiKeyOverride = ''
+      mimeType = 'image/jpeg'
     ) => {
-      const apiKey = (apiKeyOverride || getStoredApiKey()).trim();
+      const apiKey = getSavedApiKey();
       if (!apiKey) {
-        throw new Error('API 키가 설정되지 않았습니다. 상단 열쇠 아이콘을 눌러 Gemini API 키를 입력해 주세요.');
+        throw new Error('오른쪽 위 열쇠(🔑) 버튼을 눌러 Gemini API 키를 먼저 저장해 주세요.');
       }
-
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
 
       const parts = [{ text: prompt }];
       if (imageBase64) {
@@ -226,8 +210,15 @@
         payload.systemInstruction = { parts: [{ text: systemInstruction }] };
       }
 
+      const modelsToTry = [
+        'gemini-3-flash-preview',
+        'gemini-3.1-flash-lite-preview',
+        'gemini-2.5-flash'
+      ];
+
       let lastErr = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (const modelName of modelsToTry) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
         try {
           const response = await fetch(url, {
             method: 'POST',
@@ -236,7 +227,9 @@
           });
           if (!response.ok) {
             const errBody = await response.text().catch(() => '');
-            throw new Error(`API 오류 (${response.status}): ${errBody.slice(0, 120)}`);
+            lastErr = new Error(`API 오류 (${response.status}): ${errBody.slice(0, 120)}`);
+            if (response.status === 404) continue;
+            throw lastErr;
           }
           const data = await response.json();
           const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -244,13 +237,12 @@
           return JSON.parse(cleaned);
         } catch (err) {
           lastErr = err;
-          await new Promise((r) => setTimeout(r, 600));
         }
       }
       throw lastErr || new Error('AI 응답을 가져오지 못했습니다.');
     };
 
-    const playSpanishAudio = (text, accent = 'es-ES', rate = 0.95, onStatus = null) => {
+    const playSpanishAudio = (text, accent = 'es-ES', rate = 1.0, onStatus = null) => {
       if (!text) return;
       try {
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -263,7 +255,6 @@
             voices.find((v) => v.lang === accent) ||
             voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('es'));
           if (matchedVoice) utt.voice = matchedVoice;
-
           utt.onend = () => onStatus && onStatus('idle');
           utt.onerror = () => onStatus && onStatus('error');
           window.speechSynthesis.speak(utt);
@@ -284,9 +275,6 @@
       return `${Math.round(diff / 86400000)}일 후`;
     };
 
-    // ========================================================================
-    // 4. 음성 입력(STT) 버튼 컴포넌트
-    // ========================================================================
     const VoiceInputButton = ({ onTranscript, lang = 'es-ES', label = '음성 입력', onToast }) => {
       const [listening, setListening] = useState(false);
       const recognitionRef = useRef(null);
@@ -324,7 +312,7 @@
           };
           rec.onerror = () => {
             setListening(false);
-            onToast && onToast('음성 인식 권한이 차단되었거나 인식에 실패했습니다.', 'err');
+            onToast && onToast('음성 인식 권한을 확인해 주세요.', 'err');
           };
           rec.onend = () => setListening(false);
           rec.start();
@@ -343,7 +331,6 @@
               ? 'bg-rose-600 text-white animate-pulse shadow-sm'
               : 'bg-stone-100 text-stone-700 hover:bg-amber-100 hover:text-amber-800'
           }`}
-          title="음성으로 말해서 입력하기"
         >
           <IconMic className="w-3.5 h-3.5" />
           <span>{listening ? '듣는 중...' : label}</span>
@@ -351,19 +338,16 @@
       );
     };
 
-    // ========================================================================
-    // 5. 메인 앱 컴포넌트
-    // ========================================================================
-    function SpanishVocabApp() {
+    function App() {
       const [activeTab, setActiveTab] = useState('review');
       const [accent, setAccent] = useState('es-ES');
       const [ttsRate, setTtsRate] = useState(1.0);
-      const [apiKeyInput, setApiKeyInput] = useState(() => getStoredApiKey());
-      const [showApiModal, setShowApiModal] = useState(false);
+      const [apiKeyInput, setApiKeyInput] = useState(() => getSavedApiKey());
+      const [keyModalOpen, setKeyModalOpen] = useState(false);
 
       const [cards, setCards] = useState(() => {
         try {
-          const saved = window.localStorage.getItem('my_spanish_vocab_html_v1');
+          const saved = window.localStorage.getItem('my_spanish_vocab_v3');
           if (saved) {
             const parsed = JSON.parse(saved);
             if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -377,28 +361,33 @@
 
       const showToast = (msg, type = 'ok') => {
         setToast({ msg, type });
-        setTimeout(() => setToast(null), 3200);
+        setTimeout(() => setToast(null), 3500);
       };
 
       useEffect(() => {
         try {
-          window.localStorage.setItem('my_spanish_vocab_html_v1', JSON.stringify(cards));
+          window.localStorage.setItem('my_spanish_vocab_v3', JSON.stringify(cards));
         } catch (e) {}
       }, [cards]);
 
       const handleSaveApiKey = () => {
         const trimmed = apiKeyInput.trim();
         try {
-          window.localStorage.setItem('my_spanish_gemini_api_key', trimmed);
+          if (trimmed) {
+            window.localStorage.setItem('my_spanish_gemini_key', trimmed);
+            showToast('API 키가 저장되었습니다!');
+          } else {
+            window.localStorage.removeItem('my_spanish_gemini_key');
+            showToast('저장된 API 키를 삭제했습니다.');
+          }
         } catch (e) {}
-        setShowApiModal(false);
-        showToast(trimmed ? 'Gemini API 키가 저장되었습니다!' : 'API 키가 초기화되었습니다.');
+        setKeyModalOpen(false);
       };
 
       const handleSpeak = (text) => {
         playSpanishAudio(text, accent, ttsRate, (status) => {
           if (status === 'error') {
-            showToast('이 환경에서는 기기 TTS 음성이 제한될 수 있습니다.', 'err');
+            showToast('기기 스페인어 음성(TTS)을 사용할 수 없는 환경입니다.', 'err');
           }
         });
       };
@@ -434,7 +423,7 @@
         return true;
       };
 
-      // 망각복습 상태
+      // 망각복습
       const [reviewMode, setReviewMode] = useState('due');
       const [cardIdx, setCardIdx] = useState(0);
       const [flipped, setFlipped] = useState(false);
@@ -483,7 +472,7 @@
         }
       };
 
-      // 단어 클릭 즉석 사전 모달
+      // 단어 클릭 즉석 사전
       const [lookupModal, setLookupModal] = useState({
         open: false,
         word: '',
@@ -492,7 +481,9 @@
       });
 
       const handleLookupWord = async (rawWord) => {
-        const clean = String(rawWord || '').replace(/[¿?¡!.,;:"'()«»]/g, '').trim();
+        const clean = String(rawWord || '')
+          .replace(/[¿?¡!.,;:"'()«»]/g, '')
+          .trim();
         if (!clean || clean.length < 2) return;
 
         setLookupModal({ open: true, word: clean, loading: true, data: null });
@@ -534,7 +525,6 @@ JSON 스키마:
                 handleLookupWord(pure);
               }}
               className="cursor-pointer hover:bg-amber-200/70 hover:text-amber-950 rounded px-0.5 underline decoration-dotted decoration-amber-400 underline-offset-4 transition-colors"
-              title={`'${pure}' 뜻 자세히 보기`}
             >
               {tok}
             </span>
@@ -542,7 +532,7 @@ JSON 스키마:
         });
       };
 
-      // 단어장 관리 & 추가 & 제미나이/헬로톡 추출
+      // 단어장 추가 & 제미나이/헬로톡 추출
       const [vocabMode, setVocabMode] = useState('list');
       const [listViewType, setListViewType] = useState('overview');
       const [searchTerm, setSearchTerm] = useState('');
@@ -739,7 +729,7 @@ JSON 스키마:
         }
       };
 
-      // 3분 쉐도잉 (직접 첨부 링크 기반)
+      // 쉐도잉 스크립트 생성
       const [shadowLevel, setShadowLevel] = useState('중급 B1');
       const [customVideoUrl, setCustomVideoUrl] = useState('');
       const [customVideoContext, setCustomVideoContext] = useState('');
@@ -768,7 +758,7 @@ JSON 스키마:
 
       const handleGenerateShadowingFromLink = async () => {
         if (!customVideoUrl.trim()) {
-          showToast('유튜브 또는 스페인어 영상 링크를 붙여넣어 주세요.', 'err');
+          showToast('유튜브 또는 영상 링크를 붙여넣어 주세요.', 'err');
           return;
         }
         setIsShadowLoading(true);
@@ -779,14 +769,14 @@ JSON 스키마:
           const prompt = `사용자가 쉐도잉 학습을 위해 직접 찾은 영상 링크를 첨부했어.
 영상 URL: "${customVideoUrl.trim()}"
 ${verified.valid ? `확인된 실제 영상 제목: "${verified.title}" (채널: ${verified.author})` : ''}
-영상 주제/메모(있을 경우): "${customVideoContext.trim() || '영상 제목과 맥락 기반'}"
+영상 주제/메모: "${customVideoContext.trim() || '영상 제목과 맥락 기반'}"
 학습자 난이도: ${shadowLevel}
 
 이 영상의 맥락과 난이도에 맞춰 바로 따라 읽으며 연습할 수 있는 3분 분량 스페인어 쉐도잉 스크립트(12~14문장), 해석, 발음 포인트를 JSON으로 생성해 줘.
 
 JSON 스키마:
 {
-  "title": "첨부 영상 쉐도잉 스크립트 제목",
+  "title": "쉐도잉 스크립트 제목",
   "lines": [
     {
       "speaker": "화자",
@@ -804,15 +794,15 @@ JSON 스키마:
             videoUrl: customVideoUrl.trim(),
             embedId: ytId || null
           });
-          showToast('첨부하신 영상 링크 기반 쉐도잉 스크립트를 생성했습니다!');
+          showToast('쉐도잉 스크립트를 생성했습니다!');
         } catch (e) {
-          showToast(e.message || '링크 스크립트 생성 중 오류가 발생했습니다.', 'err');
+          showToast(e.message || '스크립트 생성 중 오류가 발생했습니다.', 'err');
         } finally {
           setIsShadowLoading(false);
         }
       };
 
-      // 손글씨 & 직접 입력 문법 검토
+      // 손글씨 & 문법 검토
       const [grammarMode, setGrammarMode] = useState('handwriting');
       const [notePreview, setNotePreview] = useState(null);
       const [noteBase64, setNoteBase64] = useState(null);
@@ -907,7 +897,7 @@ JSON 스키마:
         }
       };
 
-      // 주제별 상황극
+      // 상황극
       const ROLEPLAY_TOPICS = [
         { id: 'cafe', title: '마드리드 카페 주문', partner: '바리스타 카를로스', intro: '¡Hola! Buenos días. ¿Qué te pongo hoy?' },
         { id: 'travel', title: '바르셀로나 길 묻기', partner: '현지인 소피아', intro: '¡Hola! ¿Necesitas ayuda para llegar a algún sitio?' },
@@ -1020,51 +1010,50 @@ JSON 스키마:
       });
 
       return (
-        <div className="min-h-screen bg-stone-100 text-stone-800 flex justify-center">
+        <div className="min-h-screen bg-stone-100 text-stone-800 flex justify-center font-sans">
           <div className="w-full max-w-md bg-white min-h-screen flex flex-col shadow-xl border-x border-stone-200 relative">
-            {/* 상단 헤더 */}
-            <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-100 px-4 py-3 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500 to-amber-500 text-white font-extrabold flex items-center justify-center shadow-sm">
+            <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-100 px-3.5 py-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-red-500 to-amber-500 text-white font-extrabold flex items-center justify-center shadow-sm shrink-0">
                   ¡Ñ!
                 </div>
-                <div>
-                  <h1 className="text-sm font-extrabold text-stone-900">나만을 위한 스페인어 단어장</h1>
-                  <p className="text-[11px] text-stone-500">
-                    오늘 복습 <span className="font-bold text-amber-600">{todayCount}개</span> · 저장{' '}
-                    <span className="font-bold text-stone-700">{cards.length}개</span>
+                <div className="min-w-0">
+                  <h1 className="text-xs font-extrabold text-stone-900 truncate">나만을 위한 스페인어 단어장</h1>
+                  <p className="text-[10px] text-stone-500">
+                    복습 <span className="font-bold text-amber-600">{todayCount}</span> · 저장{' '}
+                    <span className="font-bold text-stone-700">{cards.length}</span>
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setAccent(accent === 'es-ES' ? 'es-MX' : 'es-ES')}
-                  className="px-2 py-1 rounded-lg bg-stone-100 text-[11px] font-bold text-stone-700 hover:bg-amber-100"
+                  className="px-2 py-1 rounded-lg bg-stone-100 text-[10px] font-bold text-stone-700"
                 >
-                  {accent === 'es-ES' ? '🇪🇸 스페인' : '🇲🇽 중남미'}
+                  {accent === 'es-ES' ? '🇪🇸' : '🇲🇽'}
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     setTtsRate((prev) => (prev === 1.0 ? 1.2 : prev === 1.2 ? 0.8 : 1.0))
                   }
-                  className="px-2 py-1 rounded-lg bg-stone-100 text-[11px] font-bold text-stone-700 hover:bg-amber-100"
+                  className="px-2 py-1 rounded-lg bg-stone-100 text-[10px] font-bold text-stone-700"
                 >
-                  {ttsRate === 1.0 ? '1.0x' : ttsRate === 1.2 ? '1.2x' : '0.8x'}
+                  {ttsRate}x
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowApiModal(true)}
-                  className={`p-1.5 rounded-lg text-xs font-bold ${
-                    getStoredApiKey()
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-rose-50 text-rose-700 border border-rose-200 animate-pulse'
+                  onClick={() => setKeyModalOpen(true)}
+                  className={`p-1.5 rounded-lg border ${
+                    getSavedApiKey()
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
                   }`}
-                  title="Gemini API 키 설정"
+                  title="API 키 설정"
                 >
-                  <IconKey className="w-4 h-4" />
+                  <IconKey className="w-3.5 h-3.5" />
                 </button>
               </div>
             </header>
@@ -1306,9 +1295,6 @@ JSON 스키마:
                       <h3 className="text-base font-extrabold text-stone-900">
                         ¡Excelente! 오늘 복습할 단어를 모두 완료했어요
                       </h3>
-                      <p className="text-xs text-stone-600">
-                        망각주기에 맞춰 복습할 시간이 되면 자동으로 다시 출제됩니다.
-                      </p>
                       <button
                         type="button"
                         onClick={() => {
@@ -1572,7 +1558,7 @@ JSON 스키마:
                             className="px-3.5 py-2.5 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 disabled:opacity-50 flex items-center gap-1 shrink-0"
                           >
                             <IconSparkles className="w-3.5 h-3.5" />
-                            {isAutoFilling ? '분석중...' : 'AI 자동완성'}
+                            <span>{isAutoFilling ? '분석중...' : 'AI 자동완성'}</span>
                           </button>
                         </div>
                       </div>
@@ -1606,13 +1592,12 @@ JSON 스키마:
 
                       <div>
                         <label className="text-[11px] font-bold text-stone-500">
-                          꼭 알아야 할 실생활 청크(Chunk) 추천 (줄바꿈 구분)
+                          꼭 알아야 할 실생활 청크(Chunk) 추천
                         </label>
                         <textarea
                           rows={2}
                           value={inputChunks}
                           onChange={(e) => setInputChunks(e.target.value)}
-                          placeholder="예: aprovechar la oportunidad (기회를 잡다)"
                           className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs"
                         />
                       </div>
@@ -1667,7 +1652,7 @@ JSON 스키마:
                         {customSentFeedback && (
                           <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-xs space-y-1">
                             <p className="font-bold text-emerald-800">
-                              {customSentFeedback.isCorrect ? '✅ 문법이 정확해요!' : '🔧 이렇게 고치면 더 좋아요:'}{' '}
+                              {customSentFeedback.isCorrect ? '✅ 문법이 정확해요!' : '🔧 교정:'}{' '}
                               {customSentFeedback.corrected}
                             </p>
                             <p className="text-stone-600">{customSentFeedback.feedback}</p>
@@ -1677,7 +1662,7 @@ JSON 스키마:
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="text-[11px] font-bold text-stone-500">유의어 (쉼표 구분)</label>
+                          <label className="text-[11px] font-bold text-stone-500">유의어</label>
                           <input
                             type="text"
                             value={inputSyns}
@@ -1686,7 +1671,7 @@ JSON 스키마:
                           />
                         </div>
                         <div>
-                          <label className="text-[11px] font-bold text-stone-500">반의어 (쉼표 구분)</label>
+                          <label className="text-[11px] font-bold text-stone-500">반의어</label>
                           <input
                             type="text"
                             value={inputAnts}
@@ -1708,7 +1693,7 @@ JSON 스키마:
 
                       <button
                         type="submit"
-                        className="w-full py-3 rounded-xl bg-stone-900 text-white text-xs font-bold hover:bg-stone-800"
+                        className="w-full py-3 rounded-xl bg-stone-900 text-white text-xs font-bold"
                       >
                         단어장에 저장하기
                       </button>
@@ -1721,10 +1706,6 @@ JSON 스키마:
                         <h3 className="text-xs font-extrabold text-indigo-950">
                           제미나이 · HelloTalk 물어본 단어·예문 자동 추출
                         </h3>
-                        <p className="text-[11px] text-indigo-900 leading-relaxed">
-                          제미나이나 HelloTalk에서 질문·교정받은 대화 내용을 붙여넣으면 핵심 단어와 예문을 추린 뒤{' '}
-                          <strong>사용자에게 하나씩 물어보고 추가</strong>합니다.
-                        </p>
                         <div className="flex gap-1.5">
                           <button
                             type="button"
@@ -1763,13 +1744,13 @@ JSON 스키마:
                         type="button"
                         onClick={handleExtractFromApps}
                         disabled={isExtracting}
-                        className="w-full py-3 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 disabled:opacity-50"
+                        className="w-full py-3 rounded-xl bg-indigo-600 text-white text-xs font-bold disabled:opacity-50"
                       >
-                        {isExtracting ? '단어와 예문 추출 중...' : '단어·예문 추출하고 하나씩 확인하기'}
+                        {isExtracting ? '추출 중...' : '단어·예문 추출하고 하나씩 확인하기'}
                       </button>
 
                       {candidates.length > 0 && candidates[askIndex] && (
-                        <div className="p-4 rounded-2xl bg-gradient-to-br from-indigo-50 to-sky-50 border-2 border-indigo-300 shadow-md space-y-3">
+                        <div className="p-4 rounded-2xl bg-indigo-50 border-2 border-indigo-300 space-y-3">
                           <div className="flex items-center justify-between">
                             <span className="text-[11px] font-bold text-indigo-700 bg-white px-2.5 py-0.5 rounded-full border border-indigo-200">
                               확인 {askIndex + 1} / {candidates.length}
@@ -1777,7 +1758,7 @@ JSON 스키마:
                             <button
                               type="button"
                               onClick={() => handleSpeak(candidates[askIndex].spanish)}
-                              className="p-1.5 rounded-full bg-white text-indigo-700 shadow-sm"
+                              className="p-1.5 rounded-full bg-white text-indigo-700"
                             >
                               <IconSpeaker className="w-4 h-4" />
                             </button>
@@ -1788,14 +1769,9 @@ JSON 스키마:
                           </p>
 
                           <div className="p-3.5 rounded-xl bg-white border border-indigo-100 space-y-1.5">
-                            <div className="flex items-center gap-2">
-                              <span className="text-lg font-extrabold text-stone-900">
-                                {candidates[askIndex].spanish}
-                              </span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
-                                {candidates[askIndex].pos}
-                              </span>
-                            </div>
+                            <span className="text-lg font-extrabold text-stone-900 block">
+                              {candidates[askIndex].spanish}
+                            </span>
                             <p className="text-sm font-bold text-indigo-700">
                               {candidates[askIndex].meaning}
                             </p>
@@ -1852,15 +1828,9 @@ JSON 스키마:
                   </div>
 
                   <div className="space-y-2.5 p-4 rounded-2xl bg-red-50/60 border border-red-200/80">
-                    <div className="space-y-0.5">
-                      <label className="text-xs font-extrabold text-red-950 block">
-                        2. 직접 찾은 유튜브 영상 링크 첨부
-                      </label>
-                      <p className="text-[11px] text-stone-600">
-                        유튜브 영상 주소를 붙여넣으면 영상 재생과 맞춤형 쉐도잉 스크립트를 생성합니다.
-                      </p>
-                    </div>
-
+                    <label className="text-xs font-extrabold text-red-950 block">
+                      2. 직접 찾은 유튜브 영상 링크 첨부
+                    </label>
                     <input
                       type="url"
                       value={customVideoUrl}
@@ -1868,7 +1838,6 @@ JSON 스키마:
                       placeholder="https://www.youtube.com/watch?v=... 또는 youtu.be/..."
                       className="w-full px-3.5 py-2.5 bg-white border border-red-200 rounded-xl text-xs"
                     />
-
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -1884,12 +1853,11 @@ JSON 스키마:
                         onToast={showToast}
                       />
                     </div>
-
                     <button
                       type="button"
                       onClick={handleGenerateShadowingFromLink}
                       disabled={isShadowLoading}
-                      className="w-full py-3 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50 shadow-sm"
+                      className="w-full py-3 rounded-xl bg-red-600 text-white text-xs font-bold disabled:opacity-50"
                     >
                       {isShadowLoading ? '스크립트 생성 중...' : '🎬 영상 불러오기 및 쉐도잉 스크립트 생성'}
                     </button>
@@ -1898,47 +1866,36 @@ JSON 스키마:
                   {shadowResult && (
                     <div className="space-y-3">
                       <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-sm space-y-2.5">
-                        <div className="space-y-1">
-                          {shadowResult.channelName && (
-                            <span className="text-[11px] font-bold text-red-700 block">
-                              📺 {shadowResult.channelName}
-                            </span>
-                          )}
-                          <h3 className="text-sm font-extrabold text-stone-900 leading-snug">
-                            {shadowResult.title}
-                          </h3>
-                        </div>
-
+                        <h3 className="text-sm font-extrabold text-stone-900">{shadowResult.title}</h3>
                         {shadowResult.embedId && (
                           <div className="rounded-xl overflow-hidden border border-stone-300 bg-black aspect-video">
                             <iframe
                               className="w-full h-full"
                               src={`https://www.youtube.com/embed/${shadowResult.embedId}`}
-                              title={shadowResult.title || '쉐도잉 영상 플레이어'}
+                              title={shadowResult.title || '쉐도잉 영상'}
                               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                               allowFullScreen
                             />
                           </div>
                         )}
-
-                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <div className="flex items-center gap-2">
                           <a
                             href={shadowResult.videoUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex-1 py-2 px-3 rounded-xl bg-red-600 text-white text-center text-xs font-bold hover:bg-red-700"
+                            className="flex-1 py-2 px-3 rounded-xl bg-red-600 text-white text-center text-xs font-bold"
                           >
-                            ▶ 유튜브 앱/새 탭에서 열기 ↗
+                            ▶ 유튜브에서 열기 ↗
                           </a>
                           <button
                             type="button"
                             onClick={() => {
                               if (navigator.clipboard && shadowResult.videoUrl) {
                                 navigator.clipboard.writeText(shadowResult.videoUrl);
-                                showToast('영상 링크가 복사되었습니다!');
+                                showToast('링크가 복사되었습니다!');
                               }
                             }}
-                            className="py-2 px-3 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold hover:bg-stone-200"
+                            className="py-2 px-3 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold"
                           >
                             링크 복사
                           </button>
@@ -1965,13 +1922,13 @@ JSON 스키마:
                                   setPlayingLineIdx(idx);
                                   handleSpeak(line.spanish);
                                 }}
-                                className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-[11px] font-bold text-stone-700 flex items-center gap-1"
+                                className="px-2.5 py-1 rounded-lg bg-stone-100 text-[11px] font-bold text-stone-700 flex items-center gap-1"
                               >
                                 <IconSpeaker className="w-3.5 h-3.5" />
                                 <span>따라 읽기</span>
                               </button>
                             </div>
-                            <p className="text-sm font-semibold text-stone-900 leading-relaxed">
+                            <p className="text-sm font-semibold text-stone-900">
                               {renderClickableWords(line.spanish)}
                             </p>
                             <p className="text-xs text-stone-600">{line.korean}</p>
@@ -2028,7 +1985,6 @@ JSON 스키마:
                         onChange={handleImageSelect}
                         className="hidden"
                       />
-
                       {!notePreview ? (
                         <div
                           onClick={() => fileInputRef.current?.click()}
@@ -2039,9 +1995,6 @@ JSON 스키마:
                           </div>
                           <p className="text-xs font-extrabold text-emerald-950">
                             노트에 손글씨로 쓴 스페인어 사진 첨부
-                          </p>
-                          <p className="text-[11px] text-stone-500">
-                            사진 속 손글씨를 판독하고 문법 오류와 더 자연스러운 표현을 검토합니다.
                           </p>
                         </div>
                       ) : (
@@ -2060,14 +2013,13 @@ JSON 스키마:
                               사진 변경
                             </button>
                           </div>
-
                           <button
                             type="button"
                             onClick={() => handleReviewHandwriting()}
                             disabled={isGrammarLoading}
                             className="w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs font-bold"
                           >
-                            {isGrammarLoading ? '손글씨 판독 및 문법 검토 중...' : '손글씨 문법 오류 검토하기'}
+                            {isGrammarLoading ? '검토 중...' : '손글씨 문법 오류 검토하기'}
                           </button>
                         </div>
                       )}
@@ -2075,9 +2027,7 @@ JSON 스키마:
                   ) : (
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-stone-700">
-                          단어 또는 스페인어 문장 입력
-                        </span>
+                        <span className="text-xs font-bold text-stone-700">단어 또는 문장 입력</span>
                         <VoiceInputButton
                           lang="es-ES"
                           label="음성 입력"
@@ -2098,7 +2048,7 @@ JSON 스키마:
                         disabled={isGrammarLoading}
                         className="w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs font-bold"
                       >
-                        {isGrammarLoading ? '문법 검토 중...' : '문법적으로 맞는지 검토하기'}
+                        {isGrammarLoading ? '검토 중...' : '문법적으로 맞는지 검토하기'}
                       </button>
                     </div>
                   )}
@@ -2113,18 +2063,17 @@ JSON 스키마:
                           <p className="text-sm font-bold text-stone-900 bg-white p-2.5 rounded-xl border border-stone-200">
                             {grammarResult.transcribedText}
                           </p>
-
                           {grammarResult.needsClarification && grammarResult.clarificationQuestion && (
                             <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
                               <p className="text-xs font-extrabold text-amber-950">
-                                ❓ 불명확한 글씨가 있어요: {grammarResult.clarificationQuestion}
+                                ❓ {grammarResult.clarificationQuestion}
                               </p>
                               <div className="flex gap-1.5">
                                 <input
                                   type="text"
                                   value={clarifyText}
                                   onChange={(e) => setClarifyText(e.target.value)}
-                                  placeholder="원래 쓴 단어를 알려주세요..."
+                                  placeholder="원래 쓴 단어 입력..."
                                   className="flex-1 px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs"
                                 />
                                 <button
@@ -2218,7 +2167,6 @@ JSON 스키마:
                         </button>
                       ))}
                     </div>
-
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -2323,7 +2271,46 @@ JSON 스키마:
               )}
             </main>
 
-            {/* 단어 클릭 자세히 보기 모달 */}
+            {keyModalOpen && (
+              <div
+                onClick={() => setKeyModalOpen(false)}
+                className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border border-stone-200 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-extrabold text-stone-900">Gemini API 키 설정</h3>
+                    <button
+                      type="button"
+                      onClick={() => setKeyModalOpen(false)}
+                      className="p-1 text-stone-400"
+                    >
+                      <IconClose className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-stone-600 leading-relaxed">
+                    Google AI Studio에서 발급한 API 키를 입력하면 내 브라우저에만 저장됩니다.
+                  </p>
+                  <input
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(e) => setApiKeyInput(e.target.value)}
+                    placeholder="API 키 붙여넣기"
+                    className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveApiKey}
+                    className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold"
+                  >
+                    저장하기
+                  </button>
+                </div>
+              </div>
+            )}
+
             {lookupModal.open && (
               <div
                 onClick={() => setLookupModal({ open: false, word: '', loading: false, data: null })}
@@ -2338,7 +2325,7 @@ JSON 스키마:
                     <button
                       type="button"
                       onClick={() => setLookupModal({ open: false, word: '', loading: false, data: null })}
-                      className="p-1 rounded-full text-stone-400 hover:bg-stone-100"
+                      className="p-1 rounded-full text-stone-400"
                     >
                       <IconClose className="w-4 h-4" />
                     </button>
@@ -2346,21 +2333,16 @@ JSON 스키마:
 
                   {lookupModal.loading ? (
                     <div className="py-8 text-center text-xs text-stone-500">
-                      '{lookupModal.word}'의 상세 정보를 불러오는 중...
+                      '{lookupModal.word}' 상세 정보 불러오는 중...
                     </div>
                   ) : (
                     lookupModal.data && (
                       <div className="space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-xl font-extrabold text-stone-900">
-                                {lookupModal.data.spanish}
-                              </h3>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
-                                {lookupModal.data.pos}
-                              </span>
-                            </div>
+                            <h3 className="text-xl font-extrabold text-stone-900">
+                              {lookupModal.data.spanish}
+                            </h3>
                             <p className="text-sm font-bold text-amber-700 mt-0.5">
                               {lookupModal.data.meaning}
                             </p>
@@ -2378,15 +2360,6 @@ JSON 스키마:
                           <p className="text-[11px] text-indigo-700 bg-indigo-50 p-2 rounded-lg">
                             📌 {lookupModal.data.typoOrFormNote}
                           </p>
-                        )}
-
-                        {lookupModal.data.chunks?.length > 0 && (
-                          <div className="text-xs bg-stone-50 p-2.5 rounded-xl space-y-0.5">
-                            <span className="text-[10px] font-bold text-stone-500 block">추천 청크</span>
-                            {lookupModal.data.chunks.map((c, i) => (
-                              <p key={i} className="text-stone-800">• {c}</p>
-                            ))}
-                          </div>
                         )}
 
                         {lookupModal.data.example && (
@@ -2413,57 +2386,6 @@ JSON 스키마:
               </div>
             )}
 
-            {/* Gemini API 키 설정 모달 */}
-            {showApiModal && (
-              <div
-                onClick={() => setShowApiModal(false)}
-                className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border border-stone-200 space-y-3"
-                >
-                  <div className="flex items-center justify-between border-b border-stone-100 pb-2">
-                    <span className="text-xs font-extrabold text-stone-900">🔑 Gemini API 키 설정</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowApiModal(false)}
-                      className="p-1 rounded-full text-stone-400 hover:bg-stone-100"
-                    >
-                      <IconClose className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-stone-600 leading-relaxed">
-                    입력하신 키는 내 브라우저(`localStorage`)에만 저장되며, AI 자동완성·쉐도잉·손글씨 교정·상황극에 사용됩니다.
-                  </p>
-                  <input
-                    type="password"
-                    value={apiKeyInput}
-                    onChange={(e) => setApiKeyInput(e.target.value)}
-                    placeholder="AIza... 로 시작하는 Gemini API 키 입력"
-                    className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowApiModal(false)}
-                      className="flex-1 py-2.5 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold"
-                    >
-                      닫기
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveApiKey}
-                      className="flex-1 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold"
-                    >
-                      저장하기
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 하단 5탭 내비게이션 */}
             <nav className="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur border-t border-stone-200 grid grid-cols-5 py-1.5 px-1 z-30">
               <button
                 type="button"
@@ -2530,8 +2452,8 @@ JSON 스키마:
       );
     }
 
-    const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<SpanishVocabApp />);
+    const rootEl = document.getElementById('root');
+    ReactDOM.createRoot(rootEl).render(<App />);
   </script>
 </body>
 </html>
